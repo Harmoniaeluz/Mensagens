@@ -1,4 +1,3 @@
-
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import Header from './components/Header';
 import Footer from './components/Footer';
@@ -8,13 +7,15 @@ import Pagination from './components/GenerateButton';
 import { messages as initialMessages } from './services/geminiService';
 import type { Message } from './types';
 import LoginScreen from './components/Login';
+import { supabase } from './integrations/supabase/client';
+import { Session } from '@supabase/supabase-js';
 
 const ITEMS_PER_PAGE = 15;
 const INACTIVITY_TIMEOUT = 60 * 60 * 1000; // 60 minutes
 
 const App: React.FC = () => {
   // Authentication State
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [session, setSession] = useState<Session | null>(null);
   const [showLogin, setShowLogin] = useState(false);
   const [isAdminMode, setIsAdminMode] = useState(false);
   
@@ -38,6 +39,24 @@ const App: React.FC = () => {
 
   // Inactivity Timer
   const inactivityTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setSession(session);
+    });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSession(session);
+      if (_event === 'SIGNED_IN') {
+        setShowLogin(false);
+        setIsAdminMode(true);
+      }
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const isLoggedIn = !!session;
 
   const resetInactivityTimer = () => {
     if (inactivityTimer.current) {
@@ -84,14 +103,8 @@ const App: React.FC = () => {
   }, [filteredMessages, currentPage]);
 
   // Handlers
-  const handleLoginSuccess = () => {
-    setIsLoggedIn(true);
-    setShowLogin(false);
-    setIsAdminMode(true);
-  };
-
-  const handleLogout = () => {
-    setIsLoggedIn(false);
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
     setIsAdminMode(false);
   };
   
@@ -113,7 +126,7 @@ const App: React.FC = () => {
   };
 
   if (showLogin) {
-      return <LoginScreen onLoginSuccess={handleLoginSuccess} onClose={() => setShowLogin(false)} />
+      return <LoginScreen onClose={() => setShowLogin(false)} />
   }
 
   return (
